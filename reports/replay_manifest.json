@@ -1,0 +1,23 @@
+{
+  "evaluation": "Simulated tracker driven by held-out Folsom irradiance",
+  "windows": 1087,
+  "calibration_windows": 1151,
+  "hours_evaluated": 271.75,
+  "first_issue": "2016-09-14 00:00:00+00:00",
+  "last_issue": "2016-12-31 07:30:00+00:00",
+  "calibration": {
+    "penalty_wh": 1.455596246009085,
+    "min_ghi_wm2": 21.24,
+    "max_ghi_wm2": 1135.0,
+    "cases": 638
+  },
+  "paired_test_coverage": 0.8724373576309795,
+  "paired_test_cases": 439,
+  "site_and_assumed_weather": {
+    "latitude_deg": 38.63,
+    "longitude_deg": -121.14,
+    "elevation_m": 0,
+    "ambient_temp_c": 20,
+    "wind_speed_ms": 1
+  }
+}

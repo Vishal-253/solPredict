@@ -1,0 +1,21 @@
+{
+  "weather_rows": 83952,
+  "sweep_rows": 2098800,
+  "closure_flags": 0,
+  "geometry": {
+    "axis_tilt_deg": 0,
+    "axis_azimuth_deg": 180,
+    "min_deg": -60,
+    "max_deg": 60,
+    "step_deg": 5,
+    "sign": 1
+  },
+  "panel": {
+    "rated_power_w": 100,
+    "gamma_pdc": -0.004,
+    "albedo": 0.2
+  },
+  "solar_geometry_time": "preceding-hour midpoint",
+  "poa": "isotropic, no IAM",
+  "temperature": "Faiman, exported 10 m wind used as proxy"
+}

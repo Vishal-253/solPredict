@@ -1,0 +1,309 @@
+\documentclass[12pt,a4paper]{report}
+\usepackage[margin=22mm,headheight=16pt]{geometry}
+\usepackage{newtxtext}
+\usepackage{microtype,amsmath,booktabs,tabularx,array,graphicx,xcolor}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{fancyhdr}
+\usepackage[hypertexnames=false,colorlinks=true,linkcolor=teal!60!black,urlcolor=teal!60!black]{hyperref}
+\definecolor{ink}{HTML}{153148}
+\definecolor{sea}{HTML}{126A6B}
+\definecolor{pale}{HTML}{EAF5F4}
+\definecolor{sun}{HTML}{B87819}
+\definecolor{sand}{HTML}{FBF1E0}
+\definecolor{muted}{HTML}{53657A}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{muted}Solar tracking and weather monitoring}
+\fancyhead[R]{\small\color{muted}Technical report}
+\fancyfoot[R]{\small\color{muted}\thepage}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.16}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\wm}{\ensuremath{\mathrm{W}/\mathrm{m}^{2}}}
+\newcommand{\repo}[1]{\nolinkurl{#1}}
+\graphicspath{{figures/}{reports/figures/}}
+\tikzset{box/.style={draw=sea,fill=pale,rounded corners=3pt,align=center,text width=37mm,
+minimum height=11mm,inner sep=3pt,font=\small},
+source/.style={box,draw=sun,fill=sand},
+flow/.style={-{Stealth[length=2.2mm]},thick,draw=sea}}
+
+\counterwithout{section}{chapter}
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\counterwithout{equation}{chapter}
+\setlength{\emergencystretch}{2em}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+{\color{sea}\rule{\textwidth}{1.5pt}}\par
+\vspace{10mm}
+{\Large\bfseries\color{sea} Implementation and evaluation report\par}
+\vspace{5mm}
+{\Huge\bfseries\color{ink}\raggedright AI/ML Integrated Solar Tracking and Weather Monitoring System Using IoT\par}
+\vspace{5mm}
+{\Large\color{muted} Irradiance forecasts, photovoltaic power modeling and energy-aware single-axis tracking\par}
+\vspace{10mm}
+\textbf{23 December 2026}
+\vspace{13mm}
+
+{\Large\bfseries\color{ink} Abstract}\par
+The project implements a prototype that predicts short-term solar irradiance, estimates angle-dependent photovoltaic (PV) power, and recommends whether a simulated single-axis tracker should move. Measured PV output from two plants and an orientation study supports separate regression benchmarks. Folsom irradiance measurements support 5-, 10- and 15-minute forecasts. Modeled Open-Meteo weather supports 2,098,800 candidate-angle rows generated with PVWatts. A held-out Folsom replay evaluates seven policies over 1,087 valid 15-minute windows.
+
+The selected global horizontal irradiance forecasts reduced RMSE by 11.5\%, 16.5\% and 20.2\% against persistence at the three horizons. Forecast-based net-energy optimization produced 4,568.52~Wh with 96 moves in replay, compared with 4,533.49~Wh and 254 moves for astronomical tracking. Adding an uncertainty penalty and adaptive reevaluation reduced moves to 35 and yielded 4,327.50~Wh, demonstrating a net-energy versus motion trade-off under the assumed conditions. Campus radar integration, physical actuation and field measurements remain future work.
+\vfill
+{\color{sea}\rule{\textwidth}{0.7pt}}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+\section{Objective and architecture}
+
+The controller seeks to maximize generated energy after paying for tracker movement. The prototype asks whether forecasts improve net energy relative to fixed, astronomical, persistence, and current-weather model-based policies, and how uncertainty-aware decisions affect movement. The software separates measured-model validation from simulated tracking and keeps the datasets in distinct roles.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=8mm and 8mm]
+\node[source] (m) {Kaggle and orientation study\\Measured PV output};
+\node[source,right=of m] (f) {Folsom\\Measured irradiance};
+\node[source,right=of f] (w) {Open-Meteo\\Modeled weather};
+\node[box,below=of m] (b) {Measured PV\\regression benchmarks};
+\node[box,below=of f] (a) {5-, 10-, 15-minute\\irradiance forecasts};
+\node[box,below=of w] (s) {PVWatts angle sweeps\\and power surrogate};
+\node[box,below=of a,text width=53mm] (c) {Candidate energy scoring\\and move or hold decision};
+\node[box,below=of c,text width=53mm] (r) {Held-out replay\\with independent physics outcomes};
+\draw[flow] (m)--(b);
+\draw[flow] (f)--(a);
+\draw[flow] (w)--(s);
+\draw[flow] (a)--(c);
+\draw[flow] (s.south) |- (c.east);
+\draw[flow] (c)--(r);
+\end{tikzpicture}
+\caption{Implemented data flow. Measured PV benchmarks remain separate from training and evaluating the synthetic power surrogate.}
+\end{figure}
+
+\section{Datasets and experimental design}
+\begin{table}[htbp]
+\centering\small
+\caption{Dataset roles and constraints}
+\begin{tabularx}{\textwidth}{@{}p{27mm}YYY@{}}
+\toprule
+Source & Coverage and size & Role & Time and units \\
+\midrule
+Folsom \cite{folsom} & 1,552,320 minute observations; 2014--2016 & Forecast training and policy replay & UTC, measured components in \wm \\
+Open-Meteo \cite{meteo} & 83,952 hours; May 2017--December 2026 & Weather for physical angle sweeps & UTC; modeled irradiance averaged over the preceding hour \\
+Kaggle \cite{kaggle} & 68,778 Plant 1 and 67,698 Plant 2 inverter rows; May--June 2020 & Separate measured plant regressions & Nominal 15-minute source clock; timezone and target scale unresolved \\
+PV orientation \cite{orientation,paper} & 7,080 hour observations, expanded to 35,400 panel rows & Measured regression with orientation features & Ordinal hour; target ambiguity between W and Wh \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The loaders preserve provenance and documented units. Plant generation joins weather by plant and timestamp while retaining distinct inverter and weather-sensor identifiers. Four Plant 1 inverter rows have no weather match; all Plant 2 generation rows match. The orientation workbook is reshaped to pair each panel's output with its own incidence cosine. Fixed tilt is known for all five panels. The prepared azimuth is verified only for the reference panel, and the year of the ordinal record is unresolved. Folsom contains 618 rows missing diffuse irradiance. The irradiance closure diagnostic flagged five complete Folsom rows and zero Open-Meteo weather hours at the threshold
+\[
+|\mathrm{GHI}-\mathrm{DNI}\max(\cos z,0)-\mathrm{DHI}|
+ > \max(75\,\wm,\,0.15\,\mathrm{GHI}),
+\]
+where \(z\) is apparent solar zenith. The flagged Folsom measurements were retained.
+
+Day groups are ordered into training, validation, calibration and test partitions with approximate fractions 65/15/10/10. Every candidate angle in a sweep remains in one group. Forecast features use data available through issue time, and labels must fall at the exact future minute without crossing a gap or partition boundary. Model selection uses validation RMSE. The test set remains separate from both selection and residual calibration. Folsom test dates span 14 September to 31 December 2016 UTC. Orientation test hours are 6361--7080. Kaggle test rows cover 14--17 June 2020 on the source clock.
+
+\section{Model implementation and predictive results}
+\subsection{Measured PV regression}
+
+The shared model candidates are Ridge with \(\alpha\in\{0,1,100\}\), Random Forest with 40 trees, and XGBoost with 120 estimators. Kaggle variants use ambient temperature and native irradiation, with an optional measured module temperature. Orientation variants begin with radiation and ambient temperature, add the cosine of incidence angle, then add the fixed panel tilt. Model metrics include MAE, RMSE, \(R^2\), signed bias, relative MAE and maximum absolute error. Published error values use the native target scale of each measured dataset.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Held-out measured PV regression. Output errors are in source-native units.}
+\begin{tabularx}{\textwidth}{@{}p{22mm}Ylrrr@{}}
+\toprule
+Dataset & Features & Model & Rows & RMSE & MAE \\
+\midrule
+Plant 1 & Irradiation and ambient temperature & XGBoost & 8,404 & 625.19 & 200.28 \\
+Plant 1 & Above with module temperature & XGBoost & 8,404 & 624.51 & 198.26 \\
+Plant 2 & Irradiation and ambient temperature & XGBoost & 8,448 & 167.27 & 65.59 \\
+Plant 2 & Above with module temperature & Random Forest & 8,448 & 168.29 & 63.28 \\
+Orientation & Radiation and ambient temperature & Ridge & 3,600 & 26.73 & 15.18 \\
+Orientation & Above with incidence cosine & XGBoost & 3,600 & 19.98 & 10.67 \\
+Orientation & Above with fixed tilt & XGBoost & 3,600 & 19.13 & 10.17 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The final orientation variant lowered RMSE by 28.4\% relative to the weather-only benchmark. The comparison changes both input features and the chosen algorithm, so it does not isolate a causal tilt effect. Plant 2 improved MAE after adding module temperature while RMSE increased slightly. The module-temperature benchmark uses a simultaneous measurement and supplies no prospective cell temperature at an unobserved angle.
+
+\subsection{Short-horizon irradiance forecasts}
+
+Separate fits predict global horizontal (GHI), direct normal (DNI) and diffuse horizontal irradiance (DHI). They use current irradiance, 1-, 5- and 15-minute component lags, a five-minute GHI mean and change, and daily and annual cyclical features. Each fit used 150,000 eligible training samples spaced across its chronological block. The baselines are persistence and bounded clear-sky-ratio persistence. Forecasts are nonnegative and zero below the apparent horizon; the components are fitted independently. Forecast skill is \(1-\mathrm{RMSE}_{\mathrm{ML}}/\mathrm{RMSE}_{\mathrm{persistence}}\).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Held-out irradiance RMSE in \wm. GHI selects XGBoost at every horizon.}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Horizon & Rows per target & GHI ML & GHI persist. & GHI smart & DNI ML & DHI ML \\
+\midrule
+5 min & 155,995 & 32.16 & 36.32 & 35.75 & 63.69 & 10.77 \\
+10 min & 155,990 & 36.75 & 44.01 & 42.16 & 74.17 & 14.98 \\
+15 min & 155,985 & 39.24 & 49.17 & 45.59 & 80.64 & 17.59 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Random Forest won for 5-minute DHI and 15-minute DNI. The other seven fits selected XGBoost. The 15-minute GHI RMSE rose to 59.35~\wm in daylight and 181.20~\wm on cases with at least a \(100~\wm\) observed change, versus 74.37 and 237.22~\wm for persistence. Forecasting still helped in those subsets, although rapid changes remained difficult. Clear-sky-ratio persistence performed poorly for the diffuse component.
+
+Absolute calibration residuals set nominal 90\% intervals by horizon, component and current GHI regime. The regime boundaries are 20 and \(400~\wm\), and lower endpoints are clipped at zero. Empirical test coverage ranged from 60.0\% to 94.3\%. Undercoverage in several regimes limits how confidently the intervals can be used.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.073cm]
+\draw[->] (0,0)--(11.4,0);
+\draw[->] (0,0)--(0,61) node[above right,font=\small]{RMSE (\wm)};
+\foreach \y in {0,10,20,30,40,50,60}{
+ \draw[gray!28] (0,\y)--(10.9,\y);
+ \node[left,font=\scriptsize] at (0,\y){\y};
+}
+\foreach \x/\m/\p/\s/\h in {1/32.16/36.32/35.75/5,4.5/36.75/44.01/42.16/10,8/39.24/49.17/45.59/15}{
+ \fill[sea] (\x,0) rectangle ++(0.62,\m);
+ \fill[muted] (\x+0.68,0) rectangle ++(0.62,\p);
+ \fill[sun] (\x+1.36,0) rectangle ++(0.62,\s);
+ \node[below,font=\small] at (\x+0.99,0){\h\ min};
+}
+\foreach \x/\col/\name in {1/sea/XGBoost,4.2/muted/Persistence,7.3/sun/Smart persistence}{
+ \fill[\col] (\x,55) rectangle ++(0.3,3);
+ \node[right,font=\small] at (\x+0.4,56.5){\name};
+}
+\end{tikzpicture}
+\caption{GHI RMSE by forecast horizon and method on matching held-out cases.}
+\end{figure}
+
+\subsection{Physical angle sweeps and power surrogate}
+
+pvlib \cite{pvlib} computes solar and tracker geometry, isotropic plane-of-array irradiance with albedo 0.2, Faiman cell temperature and PVWatts DC power. Hourly irradiance uses preceding-hour midpoint geometry. The assumptions are a horizontal north--south axis, isolated panel, \(\pm 60^\circ\) limits, \(5^\circ\) increments, 100~W nominal rating and a fractional temperature coefficient of \(-0.004\) per degree Celsius. Sweeps contain 25 rotations per weather hour and set power to zero below the horizon.
+
+Surrogate features are plane-of-array irradiance, ambient and cell temperatures, incidence cosine, rotation, solar zenith and the three irradiance components. Targets are simulated power in per unit of the 100~W rating. The fit retained every third complete sweep. Validation RMSE was 0.005586 per unit for the best Ridge model, 0.001383 for XGBoost and 0.000425 for Random Forest. Random Forest produced a held-out RMSE of 0.000426 per unit (about 0.043~W), MAE of 0.000174 per unit and mean angle-selection regret of 0.000007 per unit across 70,000 candidate rows. Regret compares the simulated power of the best candidate with the simulated power of the model-selected candidate. Sweep-max residual calibration yielded 98.8\% marginal coverage at a nominal 90\%. These scores assess approximation to PVWatts. Several surrogate features are direct inputs to the same equations that generated the labels.
+
+\section{Energy optimizer and offline replay}
+
+For angle \(\theta\), current angle \(\theta_0\), forecast interval powers \(\hat P_i\) in W, and duration weights \(\Delta t_i\) in hours, the optimizer uses
+\begin{align}
+E_{\mathrm{gross}}(\theta)&=\hat P_1(\theta)\Delta t_1+\cdots+\hat P_n(\theta)\Delta t_n,\\
+E_{\mathrm{motor}}(\theta)&=0.05+0.005|\theta-\theta_0|\quad (\theta\ne\theta_0),\\
+E_{\mathrm{net}}(\theta)&=E_{\mathrm{gross}}(\theta)-E_{\mathrm{motor}}(\theta),\\
+G(\theta)&=E_{\mathrm{net}}(\theta)-E_{\mathrm{net}}(\theta_0)-q(\theta).
+\end{align}
+Staying at \(\theta_0\) has zero motor cost. The energy terms and uncertainty penalty \(q\) are in Wh, and angle differences are in degrees. Motor startup and displacement coefficients are assumptions. The controller tests mechanical limits, 0.1~Wh minimum gain, \(2^\circ\) minimum move, 15-minute cooldown, two-minute maximum observation age, and \(20~\wm\) minimum GHI. Ties favor less displacement. The robust policy uses 15- or 30-minute reevaluation based on irradiance change.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=6.5mm and 12mm]
+\node[source,text width=49mm] (i) {Observations available\\at issue time};
+\node[box,text width=49mm,right=of i] (f) {Forecast or persistence\\with candidate geometry};
+\node[box,text width=49mm,below=of f] (s) {Power integral, motor cost\\and paired energy penalty};
+\node[box,text width=49mm,left=of s] (g) {Check movement limits\\and compare with staying};
+\node[box,text width=49mm,below=of g] (d) {Recommend move or hold\\and record reason};
+\node[source,text width=49mm,right=of d] (o) {Use later observations only\\for realized replay energy};
+\draw[flow] (i)--(f);
+\draw[flow] (f)--(s);
+\draw[flow] (s)--(g);
+\draw[flow] (g)--(d);
+\draw[flow] (d)--(o);
+\end{tikzpicture}
+\caption{Decision sequence and separation of issue-time inputs from offline outcomes.}
+\end{figure}
+
+The robust penalty estimates the upper tail of overprediction of incremental energy across correlated angle pairs. There were 638 eligible calibration cases for the 1.46~Wh penalty. Corresponding test coverage was 87.2\% over 439 eligible cases at a nominal 90\%. The robust policy holds when the forecast or current angle falls outside its calibration contract.
+
+Each policy starts at zero angle. Replay selects 12 representative UTC days from the calibration block and 12 from the test block. The same 1,087 valid test windows cover 271.75 hours for every policy. The controller integrates predictions at three five-minute endpoints; realized generation is computed independently from later one-minute observations. Folsom irradiance is measured, while ambient temperature of \(20^\circ\)C and wind of 1~m/s are assumed. The surrogate was trained at a different modeled site. The replay treats movement as instantaneous and excludes auxiliary or holding consumption.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Held-out replay at nominal simulated motor cost}
+\begin{tabularx}{\textwidth}{@{}Yrrrrrr@{}}
+\toprule
+Policy & Gross Wh & Motor Wh & Net Wh & Moves & Travel (deg) & Unpaid \\
+\midrule
+Fixed horizontal & 3,460.13 & 0.00 & 3,460.13 & 0 & 0 & 0 \\
+Astronomical & 4,559.69 & 26.20 & 4,533.49 & 254 & 2,700 & 113 \\
+Physics persistence, net & 4,574.66 & 17.95 & 4,556.71 & 99 & 2,600 & 6 \\
+ML current, max power & 4,584.56 & 28.25 & 4,556.31 & 224 & 3,410 & 77 \\
+ML current, net & 4,563.61 & 18.35 & 4,545.26 & 104 & 2,630 & 7 \\
+ML forecast, net & 4,585.92 & 17.40 & 4,568.52 & 96 & 2,520 & 6 \\
+ML forecast, robust adaptive & 4,339.75 & 12.25 & 4,327.50 & 35 & 2,100 & 3 \\
+\bottomrule
+\end{tabularx}
+\par\smallskip\raggedright\footnotesize Unpaid moves did not repay their cost through additional realized generation in their window. Values are rounded independently.
+\end{table}
+
+Forecast-net gained 35.03~Wh (+0.77\%) relative to astronomical tracking and 11.81~Wh (+0.26\%) relative to physics with persistence. The robust adaptive variant made 61 fewer moves than forecast-net and gave up 241.02~Wh. The robust variant changes both the penalty and the schedule, so their individual effects are unresolved. Forecast-net remained ahead of physics with persistence at half and double the assumed motor cost. Halving and doubling the move margin gave 109 and 80 forecast-net moves; scaling forecasted power by 0.8 and 1.2 gave 87 and 104.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.86\textwidth]{replay_ml_forecast_net_net_wh.png}
+\caption{Cumulative simulated net energy for forecast-net and robust adaptive tracking. Elapsed time spans non-contiguous sampled windows; gaps contribute no energy.}
+\end{figure}
+
+\section{Software delivery, verification and reproducibility}
+
+The Python implementation separates source loaders, measured regression, forecasting, physical simulation, surrogate power, optimizer and replay in \repo{src/solar_ml/}. The callable \repo{controller.recommend} loads saved models and returns a decision, per-angle scores and provenance. The default radar adapter reports unavailable and contributes no features. No code in the ML pipeline sends hardware commands. Prepared tables and sweeps are gzip CSV, with trained tree models in joblib and Ridge parameters in JSON. The tested environment used Python 3.12.14, pandas 2.2.3, NumPy 2.3.5, scikit-learn 1.6.1, CPU XGBoost 3.0.2 and pvlib 0.13.1.
+
+The recorded test suite passed all 18 tests. Checks covered data contracts, gap and split boundaries, tracker geometry, nighttime power, unit conversion, motor costs and hold decisions. Additional replay checks confirmed identical evaluated windows, finite outputs, angle bounds and the gross-minus-motor identity. A calibrated inference smoke check loaded the saved models and returned all 25 configured candidate scores.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Primary repository evidence under \repo{reports/}}
+\begin{tabularx}{\textwidth}{@{}p{27mm}Y@{}}
+\toprule
+Stage & Files \\
+\midrule
+Data & \repo{data_audit.md}, \repo{data_quality.json}, \repo{splits.json}, \repo{folsom_closure.json} \\
+Measured PV & \repo{measured_metrics.csv} and the measured prediction files \\
+Forecasting & \repo{forecast_metrics.csv}, \repo{forecast_interval_metrics.csv}, \repo{forecast_predictions.csv.gz} \\
+Surrogate & \repo{simulation_manifest.json}, \repo{power_metrics.csv}, \repo{power_test_predictions.csv.gz} \\
+Policy replay & \repo{replay_manifest.json}, \repo{replay_metrics.csv}, \repo{replay_decisions.csv.gz}, \repo{replay_daily.csv}, \repo{replay_sensitivity.csv} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Run the pipeline from the repository root using the Python environment described in \repo{README.md} and the pins in \repo{requirements-ml.txt}. The reproduced experiment order is:
+
+\begin{verbatim}
+export PYTHONPATH=src OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
+python -m unittest discover -s tests -v
+python -m solar_ml.cli audit --data-dir ./dataset
+python -m solar_ml.cli prepare --data-dir ./dataset
+python -m solar_ml.cli eda
+python -m solar_ml.cli train-measured
+python -m solar_ml.cli train-forecast
+python -m solar_ml.cli simulate
+python -m solar_ml.cli train-power
+python -m solar_ml.cli replay
+\end{verbatim}
+Commands regenerate outputs. To preserve the recorded artifacts during a new experiment, point a copied configuration at separate report and artifact directories. The default configuration records sampling caps, geometry, motor assumptions and control thresholds.
+
+\section{Limitations and conclusion}
+
+The measured benchmark demonstrates forecast and regression performance on public datasets. The reported energy values come from simulation at assumed ratings, temperatures and motor costs. The small forecast-net advantage relative to physics with persistence should be reevaluated across all eligible replay days. Future ablations should separate adaptive scheduling from the uncertainty penalty and examine interval undercoverage and ramp errors. Field evaluation requires calibrated tracker geometry, real motor startup, travel and holding costs, and simultaneous campus measurements of irradiance, orientation and electrical power. Campus X-band Doppler radar requires a separate acquisition and time-availability contract before it can contribute to prediction. Physical control also requires independent operating safeguards.
+
+The implemented work establishes a reproducible pipeline from observations to forecasts and candidate-angle decisions. In the sampled replay, forecast-based net-energy control produced the highest simulated net yield with substantially fewer moves than astronomical tracking. The more conservative controller reduced motion further and lost net yield, an explicit trade-off for later site-specific evaluation.
+
+\begingroup
+\let\chapter\section
+\begin{thebibliography}{9}
+\bibitem{folsom} Folsom solar forecasting data, Zenodo, DOI 10.5281/zenodo.2826939.
+\url{https://doi.org/10.5281/zenodo.2826939}.
+\bibitem{meteo} Open-Meteo, Historical Weather API and modeled weather data.
+\url{https://open-meteo.com/en/docs/historical-weather-api}.
+\bibitem{kaggle} Ani Kannal, Solar Power Generation Data, Kaggle.
+\url{https://www.kaggle.com/datasets/anikannal/solar-power-generation-data}.
+\bibitem{orientation} Photovoltaic generation with panel orientation data, Zenodo, DOI 10.5281/zenodo.19245713.
+\url{https://doi.org/10.5281/zenodo.19245713}.
+\bibitem{paper} Associated PV orientation experiment, PeerJ Computer Science, cs-4068.
+\url{https://peerj.com/articles/cs-4068/}.
+\bibitem{pvlib} pvlib Python 0.13.1 documentation for geometry, irradiance and PV modeling.
+\url{https://pvlib-python.readthedocs.io/en/v0.13.1/}.
+\end{thebibliography}
+\endgroup
+\end{document}

@@ -1,0 +1,7 @@
+{
+  "complete_rows": 1551702,
+  "closure_flags": 5,
+  "closure_rule": "absolute residual > max(75 W/m\u00b2, 15% of GHI)",
+  "below_horizon_ghi_gt_20": 6,
+  "action": "diagnostic; modeled predictions enforce night zero"
+}

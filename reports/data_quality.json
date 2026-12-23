@@ -1,0 +1,33 @@
+{
+  "orientation": {
+    "rows": 35400,
+    "flags": {
+      "ok": 35400
+    }
+  },
+  "folsom": {
+    "rows": 1552320,
+    "flags": {
+      "ok": 1551702,
+      "incomplete": 618
+    }
+  },
+  "open_meteo": {
+    "rows": 83952,
+    "flags": {
+      "ok": 83952
+    }
+  },
+  "kaggle_1": {
+    "generation_rows": 68778,
+    "weather_rows": 3182,
+    "weather_rows_collapsed": 0,
+    "unmatched_generation_rows": 4
+  },
+  "kaggle_2": {
+    "generation_rows": 67698,
+    "weather_rows": 3259,
+    "weather_rows_collapsed": 0,
+    "unmatched_generation_rows": 0
+  }
+}

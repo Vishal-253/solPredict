@@ -1,0 +1,6 @@
+-r requirements.txt
+scipy==1.15.3
+scikit-learn==1.6.1
+xgboost-cpu==3.0.2
+pvlib==0.13.1
+joblib==1.5.1

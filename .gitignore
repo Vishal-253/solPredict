@@ -1,0 +1,53 @@
+# Raw downloads, trained models, and derived ML data
+/dataset/
+/artifacts/
+/reports/*_predictions.csv
+/reports/*_predictions.csv.gz
+/reports/replay_decisions.csv.gz
+
+# Keep report sources, summary metrics, and publication figures in Git.
+# Ignore local LaTeX build outputs and compiled reports.
+/reports/*.aux
+/reports/*.bbl
+/reports/*.blg
+/reports/*.fdb_latexmk
+/reports/*.fls
+/reports/*.lof
+/reports/*.log
+/reports/*.lot
+/reports/*.out
+/reports/*.pdf
+/reports/*.synctex.gz
+/reports/*.toc
+/reports/*.xdv
+
+# Python environments, bytecode, packaging, and test caches
+.venv/
+.venv-*/
+/venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+/.eggs/
+/build/
+/dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+
+# Local settings, credentials, and tool state
+.env
+.env.*
+!.env.example
+!.env.*.example
+/.aws/
+/.agents/
+/.codex/
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
